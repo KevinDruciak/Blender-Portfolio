@@ -1,0 +1,76 @@
+name: Validate Portfolio Renders
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate:
+    name: Validate Blender Scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Blender
+        run: |
+          sudo apt-get update -qq
+          sudo snap install blender --classic
+          blender --version
+
+      - name: Create output directories
+        run: |
+          mkdir -p renders blend_files
+
+      - name: Validate all scripts (low-sample test render)
+        run: |
+          FAILED=0
+          for script in projects/*.py; do
+            NAME=$(basename "$script" .py)
+            echo ""
+            echo "========================================"
+            echo "  Validating: $NAME"
+            echo "========================================"
+            blender --factory-startup -b -P "$script" -- \
+              --engine CYCLES \
+              --samples 4 \
+              --output-dir renders \
+              --blend-dir blend_files \
+              2>&1 | tail -20
+            EXIT_CODE=${PIPESTATUS[0]}
+            if [ $EXIT_CODE -ne 0 ]; then
+              echo "  FAILED: $NAME (exit $EXIT_CODE)"
+              FAILED=$((FAILED + 1))
+            else
+              echo "  PASSED: $NAME"
+            fi
+          done
+
+          echo ""
+          echo "========================================"
+          if [ $FAILED -gt 0 ]; then
+            echo "  $FAILED script(s) failed validation"
+            exit 1
+          else
+            echo "  All scripts passed validation"
+          fi
+
+      - name: Upload render artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: portfolio-renders
+          path: renders/*.png
+          retention-days: 14
+
+      - name: Upload blend files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: portfolio-blends
+          path: blend_files/*.blend
+          retention-days: 7

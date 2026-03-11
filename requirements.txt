@@ -1,0 +1,11 @@
+# Blender Python API (bundled with Blender 4.0+)
+# bpy — provided by Blender's embedded Python interpreter
+# mathutils — provided by Blender's embedded Python interpreter
+
+# No external pip dependencies required.
+# All scripts are executed inside Blender's Python environment:
+#
+#   blender --factory-startup -b -P projects/<scene>.py
+#
+# Optional: fake-bpy-module for IDE autocompletion during development
+# pip install fake-bpy-module-4.0
