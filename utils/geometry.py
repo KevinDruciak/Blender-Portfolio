@@ -105,8 +105,8 @@ def create_curve(name, points, bevel_depth=0.02, resolution=12):
     for i, (x, y, z) in enumerate(points):
         bp = spline.bezier_points[i]
         bp.co = (x, y, z)
-        bp.handle_type_left = "AUTO"
-        bp.handle_type_right = "AUTO"
+        bp.handle_left_type = "AUTO"
+        bp.handle_right_type = "AUTO"
 
     obj = bpy.data.objects.new(name, curve_data)
     bpy.context.collection.objects.link(obj)

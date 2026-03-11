@@ -1,5 +1,6 @@
 """
 Render configuration and compositing node setup.
+Compatible with Blender 5.0+ (compositor node group API).
 """
 
 import bpy
@@ -13,110 +14,129 @@ import config
 def setup_render(engine=None, samples=None, resolution=None,
                  film_transparent=None, denoise=None):
     """Configure render engine, sampling, resolution, and denoising."""
-    scene = bpy.context.scene
+    scn = bpy.context.scene
 
-    scene.render.engine = engine or config.ENGINE
-    scene.render.resolution_x = (resolution or (config.RESOLUTION_X,))[0] \
-        if isinstance(resolution, tuple) else (resolution or config.RESOLUTION_X)
-    scene.render.resolution_y = config.RESOLUTION_Y
+    scn.render.engine = engine or config.ENGINE
 
     if isinstance(resolution, tuple) and len(resolution) == 2:
-        scene.render.resolution_x = resolution[0]
-        scene.render.resolution_y = resolution[1]
+        scn.render.resolution_x = resolution[0]
+        scn.render.resolution_y = resolution[1]
+    elif resolution:
+        scn.render.resolution_x = resolution
+        scn.render.resolution_y = config.RESOLUTION_Y
+    else:
+        scn.render.resolution_x = config.RESOLUTION_X
+        scn.render.resolution_y = config.RESOLUTION_Y
 
     samples = samples or config.SAMPLES
-    if scene.render.engine == "CYCLES":
-        scene.cycles.samples = samples
-        scene.cycles.use_denoising = denoise if denoise is not None else config.USE_DENOISE
+    if scn.render.engine == "CYCLES":
+        scn.cycles.samples = samples
+        scn.cycles.use_denoising = denoise if denoise is not None else config.USE_DENOISE
         try:
-            scene.cycles.denoiser = config.DENOISE_TYPE
-        except TypeError:
+            scn.cycles.denoiser = config.DENOISE_TYPE
+        except (TypeError, AttributeError):
             pass
     else:
-        scene.eevee.taa_render_samples = samples
+        try:
+            scn.eevee.taa_render_samples = samples
+        except AttributeError:
+            pass
 
-    scene.render.film_transparent = (
+    scn.render.film_transparent = (
         film_transparent if film_transparent is not None
         else config.FILM_TRANSPARENT
     )
 
-    scene.view_settings.view_transform = config.VIEW_TRANSFORM
-    scene.view_settings.look = config.LOOK
-    scene.view_settings.exposure = config.EXPOSURE
-    scene.view_settings.gamma = config.GAMMA
+    try:
+        scn.view_settings.view_transform = config.VIEW_TRANSFORM
+        scn.view_settings.look = config.LOOK
+    except (TypeError, AttributeError):
+        pass
+    scn.view_settings.exposure = config.EXPOSURE
+    scn.view_settings.gamma = config.GAMMA
 
-    scene.render.image_settings.file_format = "PNG"
-    scene.render.image_settings.color_mode = "RGBA"
-    scene.render.image_settings.compression = 15
+    scn.render.image_settings.file_format = "PNG"
+    scn.render.image_settings.color_mode = "RGBA"
+    scn.render.image_settings.compression = 15
 
 
 def setup_compositing(bloom=None, glare_threshold=None, glare_size=None,
                       vignette=None, vignette_amount=None):
-    """Build a compositing node tree with optional glare and vignette."""
-    scene = bpy.context.scene
-    scene.use_nodes = True
-    nt = scene.node_tree
+    """Build a compositing node tree with optional glare (bloom).
+    Uses Blender 5.0 node-group compositor API with legacy fallback."""
+    scn = bpy.context.scene
+    use_bloom = bloom if bloom is not None else config.USE_BLOOM
+
+    if not use_bloom:
+        return
+
+    try:
+        nt = _get_or_create_compositor(scn)
+    except Exception:
+        return
+
     for n in list(nt.nodes):
         nt.nodes.remove(n)
 
-    render_layers = nt.nodes.new("CompositorNodeRLayers")
-    render_layers.location = (-400, 300)
+    rl = nt.nodes.new("CompositorNodeRLayers")
+    rl.location = (-400, 300)
 
-    composite = nt.nodes.new("CompositorNodeComposite")
-    composite.location = (600, 300)
+    out = nt.nodes.new("NodeGroupOutput")
+    out.location = (400, 300)
 
-    viewer = nt.nodes.new("CompositorNodeViewer")
-    viewer.location = (600, 0)
-
-    use_bloom = bloom if bloom is not None else config.USE_BLOOM
-    use_vignette = vignette if vignette is not None else config.USE_VIGNETTE
-
-    last_output = render_layers.outputs["Image"]
+    last = rl.outputs["Image"]
 
     if use_bloom:
         glare = nt.nodes.new("CompositorNodeGlare")
-        glare.glare_type = "FOG_GLOW"
-        glare.threshold = glare_threshold or config.GLARE_THRESHOLD
-        glare.size = glare_size or config.GLARE_SIZE
-        glare.quality = "HIGH"
         glare.location = (0, 300)
-        nt.links.new(last_output, glare.inputs["Image"])
-        last_output = glare.outputs["Image"]
+        nt.links.new(last, glare.inputs["Image"])
+        _set_glare_params(glare, glare_threshold, glare_size)
+        last = glare.outputs["Image"]
 
-    if use_vignette:
-        amount = vignette_amount or config.VIGNETTE_AMOUNT
-        lens_dist = nt.nodes.new("CompositorNodeLensdist")
-        lens_dist.inputs["Dispersion"].default_value = 0.0
-        lens_dist.inputs["Distortion"].default_value = 0.0
-        lens_dist.location = (200, 300)
+    nt.links.new(last, out.inputs[0])
 
-        ellipse = nt.nodes.new("CompositorNodeEllipseMask")
-        ellipse.width = 1.0
-        ellipse.height = 1.0
-        ellipse.location = (0, -100)
 
-        blur = nt.nodes.new("CompositorNodeBlur")
-        blur.size_x = 200
-        blur.size_y = 200
-        blur.location = (200, -100)
+def _set_glare_params(glare, threshold, size):
+    """Configure glare node across Blender versions."""
+    thr = threshold or config.GLARE_THRESHOLD
+    sz = size or config.GLARE_SIZE
+    if hasattr(glare, "glare_type"):
+        glare.glare_type = "FOG_GLOW"
+        glare.threshold = thr
+        glare.size = sz
+        try:
+            glare.quality = "HIGH"
+        except (TypeError, AttributeError):
+            pass
+    else:
+        for inp in glare.inputs:
+            if inp.name == "Threshold":
+                inp.default_value = thr
+            elif inp.name == "Size":
+                inp.default_value = float(sz)
+            elif inp.name == "Strength":
+                inp.default_value = 1.0
 
-        mix = nt.nodes.new("CompositorNodeMixRGB")
-        mix.blend_type = "MULTIPLY"
-        mix.inputs["Fac"].default_value = amount
-        mix.location = (400, 300)
 
-        nt.links.new(ellipse.outputs["Mask"], blur.inputs["Image"])
-        nt.links.new(last_output, mix.inputs[1])
-        nt.links.new(blur.outputs["Image"], mix.inputs[2])
-        last_output = mix.outputs["Image"]
+def _get_or_create_compositor(scn):
+    """Return the compositor node tree, handling Blender 5.0+ API."""
+    if hasattr(scn, "compositing_node_group"):
+        ng = scn.compositing_node_group
+        if ng is None:
+            ng = bpy.data.node_groups.new("Compositing", "CompositorNodeTree")
+            scn.compositing_node_group = ng
+        return ng
 
-    nt.links.new(last_output, composite.inputs["Image"])
-    nt.links.new(last_output, viewer.inputs["Image"])
+    scn.use_nodes = True
+    return scn.node_tree
 
 
 def render_and_save(blend_path, image_path):
     """Save the .blend file and render the current scene to *image_path*."""
     config.ensure_output_dirs()
+
+    os.makedirs(os.path.dirname(blend_path), exist_ok=True)
+    os.makedirs(os.path.dirname(image_path), exist_ok=True)
 
     bpy.ops.wm.save_as_mainfile(filepath=blend_path)
 

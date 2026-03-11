@@ -132,9 +132,14 @@ def hdri_sky(strength=0.8, sun_elevation=30, sun_rotation=45):
     nt.nodes.clear()
 
     sky = nt.nodes.new("ShaderNodeTexSky")
-    sky.sky_type = "NISHITA"
-    sky.sun_elevation = math.radians(sun_elevation)
-    sky.sun_rotation = math.radians(sun_rotation)
+    try:
+        sky.sky_type = "NISHITA"
+    except TypeError:
+        sky.sky_type = "HOSEK_WILKIE"
+    if hasattr(sky, "sun_elevation"):
+        sky.sun_elevation = math.radians(sun_elevation)
+    if hasattr(sky, "sun_rotation"):
+        sky.sun_rotation = math.radians(sun_rotation)
     sky.location = (-300, 300)
 
     bg = nt.nodes.new("ShaderNodeBackground")

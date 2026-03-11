@@ -3,11 +3,11 @@
 *.blend2
 *.blend3
 
-# Render outputs (generated, not tracked)
-renders/*.png
-renders/*.jpg
-renders/*.exr
+# Blend file outputs (large, not tracked)
 blend_files/*.blend
+
+# High-res render variants
+renders/*.exr
 
 # Python
 __pycache__/

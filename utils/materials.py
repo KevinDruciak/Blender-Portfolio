@@ -63,7 +63,10 @@ def glass(name, color=(0.95, 0.97, 1.0), ior=1.45, roughness=0.0):
     bsdf.inputs["IOR"].default_value = ior
     bsdf.inputs["Transmission Weight"].default_value = 1.0
 
-    mat.blend_method = "HASHED"
+    try:
+        mat.blend_method = "HASHED"
+    except AttributeError:
+        pass
     nt.links.new(bsdf.outputs["BSDF"], output.inputs["Surface"])
     return mat
 
@@ -93,7 +96,10 @@ def subsurface(name, color=(0.8, 0.9, 1.0), sss_color=None,
     bsdf.inputs["Subsurface Scale"].default_value = sss_scale
 
     if sss_color:
-        bsdf.inputs["Subsurface Color"].default_value = (*sss_color, 1.0)
+        if "Subsurface Color" in bsdf.inputs:
+            bsdf.inputs["Subsurface Color"].default_value = (*sss_color, 1.0)
+        elif "Subsurface Radius" in bsdf.inputs:
+            bsdf.inputs["Subsurface Radius"].default_value = sss_color
 
     nt.links.new(bsdf.outputs["BSDF"], output.inputs["Surface"])
     return mat
